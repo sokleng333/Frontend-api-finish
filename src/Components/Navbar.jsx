@@ -86,7 +86,7 @@ const Navbar = () => {
   };
 
   return (
-    <nav className="fixed top-0 left-0 w-full bg-gray-500 backdrop-blur-md shadow-sm border-b border-gray-100 py-3 z-50">
+    <nav className="fixed top-0 left-0 w-full bg-[#F5BE71] backdrop-blur-md shadow-sm border-b border-gray-100 py-3 z-50">
       <div className="w-[95%] mx-auto flex justify-between items-center px-4 2xl:px-6">
         {/* ✅ Left: Logo & Navigation */}
         <div className="flex items-center space-x-6 2xl:space-x-8">

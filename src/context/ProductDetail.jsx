@@ -23,30 +23,28 @@ const ProductDetail = () => {
   const [relatedProducts, setRelatedProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [quantity, setQuantity] = useState(1);
-  const [selectedSize, setSelectedSize] = useState(""); // ✅ ADD SIZE STATE
+  const [selectedSize, setSelectedSize] = useState("");
 
+  // ✅ Fetch product + similar from Django API
   useEffect(() => {
-    fetch("/data/products.json")
-      .then((res) => res.json())
-      .then((json) => {
-        const foundProduct = json.products.find((p) => p.id === parseInt(id));
-        
-        const transformedProduct = foundProduct ? {
-          ...foundProduct,
-          title: foundProduct.name || foundProduct.title,
-          rating: {
-            rate: foundProduct.rating || 4.5,
-            count: foundProduct.ratingCount || Math.floor(Math.random() * 200) + 50
-          },
-          // ✅ ADD SIZES DATA - DEFAULT SIZES IF NOT PROVIDED
-          sizes: foundProduct.sizes || ["S", "M", "L", "XL"]
-        } : null;
-        
-        setProduct(transformedProduct);
-        // ✅ SET DEFAULT SIZE WHEN PRODUCT LOADS
-        if (transformedProduct) {
-          setSelectedSize(transformedProduct.sizes[0]);
-        }
+    setLoading(true);
+    setProduct(null);
+    setRelatedProducts([]);
+    setQuantity(1);
+    setSelectedSize("");
+
+    Promise.all([
+      fetch(`http://127.0.0.1:8000/api/products/${id}/`).then((res) => res.json()),
+      fetch(`http://127.0.0.1:8000/api/products/${id}/similar/`).then((res) => res.json()),
+    ])
+      .then(([productData, similarData]) => {
+        setProduct(productData);
+        setRelatedProducts(similarData);
+
+        // sizes from API = [{id, size, stock}] — pick first in-stock
+        const firstAvailable = productData.sizes?.find((s) => s.stock > 0);
+        setSelectedSize(firstAvailable?.size || productData.sizes?.[0]?.size || "");
+
         setLoading(false);
       })
       .catch((err) => {
@@ -55,49 +53,53 @@ const ProductDetail = () => {
       });
   }, [id]);
 
-  // Fetch related products
-  useEffect(() => {
-    if (product) {
-      fetch('/data/products.json')
-        .then(res => res.json())
-        .then(json => {
-          const related = json.products
-            .filter(p => p.category === product.category && p.id !== product.id)
-            .slice(0, 4);
-          setRelatedProducts(related);
-        })
-        .catch(err => console.log(err));
-    }
-  }, [product]);
+  // ✅ Add to cart — calls API if logged in, falls back to CartContext
+  const handleAddToCart = async () => {
+    if (!selectedSize) return alert("Please select a size");
 
-  const handleAddToCart = () => {
-    // ✅ INCLUDE SELECTED SIZE IN CART ITEM
-    for (let i = 0; i < quantity; i++) {
-      addToCart({
-        id: product.id,
-        name: product.name || product.title,
-        price: product.price,
-        image: product.image,
-        category: product.category,
-        size: selectedSize, // ✅ ADD SIZE TO CART
-      });
+    const token = localStorage.getItem("access");
+
+    if (token) {
+      try {
+        const res = await fetch("http://127.0.0.1:8000/api/cart/add/", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            product_id: product.id,
+            size: selectedSize,
+            quantity,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+        alert("Added to cart!");
+      } catch (err) {
+        alert(err.message || "Failed to add to cart");
+      }
+    } else {
+      for (let i = 0; i < quantity; i++) {
+        addToCart({
+          id: product.id,
+          name: product.name,
+          price: product.price,
+          image: product.image,
+          category: product.category,
+          size: selectedSize,
+        });
+      }
     }
   };
 
-  const increaseQuantity = () => {
-    setQuantity((prev) => prev + 1);
-  };
+  const increaseQuantity = () => setQuantity((prev) => prev + 1);
 
   const decreaseQuantity = () => {
-    if (quantity > 1) {
-      setQuantity((prev) => prev - 1);
-    }
+    if (quantity > 1) setQuantity((prev) => prev - 1);
   };
 
-  // ✅ SIZE SELECTION HANDLER
-  const handleSizeSelect = (size) => {
-    setSelectedSize(size);
-  };
+  const handleSizeSelect = (size) => setSelectedSize(size);
 
   if (loading) {
     return (
@@ -135,35 +137,30 @@ const ProductDetail = () => {
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 to-blue-50 pt-20 pb-10 px-4 sm:px-6">
       <div className="max-w-7xl mx-auto">
+
         {/* Breadcrumb */}
         <nav className="mb-8">
           <div className="flex items-center space-x-2 text-sm text-gray-600">
-            <Link
-              to="/"
-              className="hover:text-blue-600 transition-colors duration-300"
-            >
+            <Link to="/" className="hover:text-blue-600 transition-colors duration-300">
               Home
             </Link>
             <span>/</span>
-            <Link
-              to="/all-collections"
-              className="hover:text-blue-600 transition-colors duration-300"
-            >
+            <Link to="/all-collections" className="hover:text-blue-600 transition-colors duration-300">
               Products
             </Link>
             <span>/</span>
-            <span className="text-gray-900 font-medium">{product.title}</span>
+            <span className="text-gray-900 font-medium">{product.name}</span>
           </div>
         </nav>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-12">
-          {/* Product Images */}
+
+          {/* Product Image */}
           <div className="space-y-4">
-            {/* Main Image */}
             <div className="bg-white rounded-2xl shadow-lg p-8">
               <img
                 src={product.image}
-                alt={product.title}
+                alt={product.name}
                 className="w-full h-96 object-contain"
               />
             </div>
@@ -172,27 +169,25 @@ const ProductDetail = () => {
           {/* Product Info */}
           <div className="space-y-6">
             <div className="bg-white rounded-2xl shadow-lg p-8">
+
               {/* Category & Rating */}
               <div className="flex items-center justify-between mb-4">
+                {/* ✅ category is an object {id, name} from API */}
                 <span className="text-sm text-gray-500 uppercase tracking-wide">
-                  {product.category}
+                  {product.category?.name || product.category}
                 </span>
                 <div className="flex items-center gap-2">
                   <div className="flex items-center gap-1 bg-blue-100 text-blue-800 px-2 py-1 rounded-full">
                     <FaStar className="text-yellow-400" />
-                    <span className="text-sm font-medium">
-                      {product.rating?.rate || 4.5}
-                    </span>
+                    <span className="text-sm font-medium">4.5</span>
                   </div>
-                  <span className="text-sm text-gray-500">
-                    ({product.rating?.count || 100} reviews)
-                  </span>
+                  <span className="text-sm text-gray-500">(100 reviews)</span>
                 </div>
               </div>
 
-              {/* Title */}
+              {/* Name */}
               <h1 className="text-3xl font-bold text-gray-900 mb-4">
-                {product.title}
+                {product.name}
               </h1>
 
               {/* Price */}
@@ -210,38 +205,38 @@ const ProductDetail = () => {
                 {product.description}
               </p>
 
-              {/* ✅ SIZE SELECTOR */}
+              {/* ✅ Size Selector — sizes are [{id, size, stock}] from API */}
               <div className="mb-8">
                 <div className="flex items-center gap-4 mb-4">
-                  <span className="text-sm font-medium text-gray-700">
-                    Size:
-                  </span>
-                  <span className="text-sm text-blue-600 font-medium">
-                    {selectedSize}
-                  </span>
+                  <span className="text-sm font-medium text-gray-700">Size:</span>
+                  <span className="text-sm text-blue-600 font-medium">{selectedSize}</span>
                 </div>
-                <div className="flex gap-3">
-                  {product.sizes?.map((size) => (
+                <div className="flex gap-3 flex-wrap">
+                  {(product.sizes || []).map((s) => (
                     <button
-                      key={size}
-                      onClick={() => handleSizeSelect(size)}
+                      key={s.id}
+                      onClick={() => handleSizeSelect(s.size)}
+                      disabled={s.stock === 0}
                       className={`px-6 py-3 border-2 rounded-xl font-medium transition-all duration-300 hover:scale-105 active:scale-95 ${
-                        selectedSize === size
+                        selectedSize === s.size
                           ? "border-blue-600 bg-blue-50 text-blue-600"
+                          : s.stock === 0
+                          ? "border-gray-200 text-gray-300 cursor-not-allowed"
                           : "border-gray-300 text-gray-700 hover:border-blue-400"
                       }`}
                     >
-                      {size}
+                      {s.size}
+                      {s.stock === 0 && (
+                        <span className="block text-xs">Out</span>
+                      )}
                     </button>
                   ))}
                 </div>
               </div>
 
-              {/* Quantity Selector */}
+              {/* Quantity */}
               <div className="flex items-center gap-4 mb-8">
-                <span className="text-sm font-medium text-gray-700">
-                  Quantity:
-                </span>
+                <span className="text-sm font-medium text-gray-700">Quantity:</span>
                 <div className="flex items-center gap-3">
                   <button
                     onClick={decreaseQuantity}
@@ -249,9 +244,7 @@ const ProductDetail = () => {
                   >
                     <FaMinus className="text-sm" />
                   </button>
-                  <span className="w-12 text-center text-lg font-semibold">
-                    {quantity}
-                  </span>
+                  <span className="w-12 text-center text-lg font-semibold">{quantity}</span>
                   <button
                     onClick={increaseQuantity}
                     className="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center hover:bg-gray-200 transition-colors duration-300 hover:scale-105 active:scale-95"
@@ -268,7 +261,7 @@ const ProductDetail = () => {
                   className="flex-1 bg-gradient-to-r from-blue-600 to-purple-600 text-white py-4 rounded-xl font-semibold hover:from-blue-700 hover:to-purple-700 transition-all duration-300 hover:shadow-lg hover:scale-105 active:scale-95 flex items-center justify-center gap-2"
                 >
                   <FaShoppingCart />
-                  Add to Cart - ${(product.price * quantity).toFixed(2)}
+                  Add to Cart - ${((product?.price || 0) * quantity).toFixed(2)}
                 </button>
                 <button
                   onClick={() => toggleWishlist(product)}
@@ -279,7 +272,7 @@ const ProductDetail = () => {
                   }`}
                 >
                   <FaHeart />
-                  {isInWishlist(product.id) ? "In favorite" : "Favorite"}
+                  {isInWishlist(product.id) ? "In Favorite" : "Favorite"}
                 </button>
               </div>
 
@@ -311,7 +304,7 @@ const ProductDetail = () => {
           </div>
         </div>
 
-        {/* Related Products Section */}
+        {/* You Might Also Like */}
         <div className="mt-16">
           <h2 className="text-2xl font-bold text-gray-900 mb-8">
             You Might Also Like
@@ -324,7 +317,6 @@ const ProductDetail = () => {
                   to={`/product/${item.id}`}
                   className="group bg-white rounded-2xl shadow-sm hover:shadow-xl transition-all duration-500 overflow-hidden border border-gray-200 hover:border-blue-300 block"
                 >
-                  {/* Product Image */}
                   <div className="relative overflow-hidden bg-gray-100">
                     <img
                       src={item.image}
@@ -332,8 +324,6 @@ const ProductDetail = () => {
                       className="w-full h-48 object-contain p-4 group-hover:scale-110 transition-transform duration-500"
                     />
                   </div>
-
-                  {/* Product Info */}
                   <div className="p-4">
                     <h3 className="font-semibold text-gray-800 line-clamp-2 mb-2 group-hover:text-blue-600 transition-colors duration-300">
                       {item.name}
@@ -351,11 +341,12 @@ const ProductDetail = () => {
               ))
             ) : (
               <div className="text-center py-8 text-gray-500 col-span-4">
-                Loading related products...
+                No related products found.
               </div>
             )}
           </div>
         </div>
+
       </div>
     </div>
   );
